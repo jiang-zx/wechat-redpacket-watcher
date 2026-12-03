@@ -12,6 +12,7 @@ public final class RedPacketWatcher {
 
     public var onRedPacket: ((NotificationContent) -> Void)?
     public var onStateChange: ((State) -> Void)?
+    public var onWeChatDiagnostic: ((WeChatDiagnosticEvent) -> Void)?
 
     public private(set) var state: State = .paused
 
@@ -33,6 +34,7 @@ public final class RedPacketWatcher {
     private var internalState: State = .paused
     private var dbPath: String?
     private var lastID: Int64 = 0
+    private var lastDBInode: UInt64?
     private var lastSnapshot: DBFileSnapshot?
     private var dirSource: DispatchSourceFileSystemObject?
     private var walSource: DispatchSourceFileSystemObject?
@@ -45,7 +47,7 @@ public final class RedPacketWatcher {
         dbLocator: @escaping () -> (path: String, maxID: Int64)? = { locateReadableNotificationDB() },
         pollInterval: TimeInterval = 1.0,
         permissionPollInterval: TimeInterval = 2.0,
-        maxNotificationAge: TimeInterval? = 60,
+        maxNotificationAge: TimeInterval? = 300,
         busyTimeoutMs: Int32 = 1000,
         nowProvider: @escaping () -> Date = { Date() }
     ) {
@@ -126,6 +128,7 @@ public final class RedPacketWatcher {
         stopPermissionTimer()
         dbPath = found.path
         lastID = found.maxID
+        lastDBInode = FileSignature.read(at: found.path)?.inode
         lastSnapshot = nil
 
         if settingsStore.isPaused {
@@ -273,16 +276,24 @@ public final class RedPacketWatcher {
             return
         }
 
+        let dbInodeChanged = lastDBInode != nil
+            && snapshot.db?.inode != nil
+            && snapshot.db?.inode != lastDBInode
+
         guard let result = pollNewWeChatRecords(
             dbPath: path,
             afterID: lastID,
-            busyTimeoutMs: busyTimeoutMs
+            busyTimeoutMs: busyTimeoutMs,
+            forceResetCheck: dbInodeChanged
         ) else {
             // 查库失败时保留旧的 lastSnapshot，下一次 kqueue 或定时器唤醒时继续补查，避免漏报
             return
         }
 
         lastSnapshot = snapshot
+        if let dbInode = snapshot.db?.inode {
+            lastDBInode = dbInode
+        }
 
         if result.didReset {
             logger.warning("检测到通知数据库 rec_id 重置（原游标 \(self.lastID) -> 当前最大 \(result.maxRecID)）")
@@ -297,16 +308,24 @@ public final class RedPacketWatcher {
         let now = nowProvider()
 
         for row in result.rows {
-            guard let content = parseNotificationPlist(row.data) else { continue }
-            if NotificationMatcher.matches(
+            guard let content = parseNotificationPlist(row.data) else {
+                logger.debug("跳过无法解析的微信通知记录 rec_id=\(row.recID)")
+                continue
+            }
+            let decision = NotificationMatcher.evaluate(
                 content,
                 groups: settings.groups,
                 keywords: settings.keywords,
                 now: now,
                 maxAge: maxNotificationAge
-            ) {
-                DispatchQueue.main.async { [weak self] in
-                    self?.onRedPacket?(content)
+            )
+            logger.info("读取微信通知 rec_id=\(row.recID), decision=\(decision.rawValue, privacy: .public), title=\(content.title, privacy: .private), body=\(content.body, privacy: .private)")
+            let diagnostic = WeChatDiagnosticEvent(recID: row.recID, content: content, decision: decision)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onWeChatDiagnostic?(diagnostic)
+                if decision == .matched {
+                    self.onRedPacket?(content)
                 }
             }
         }

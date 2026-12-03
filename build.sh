@@ -50,70 +50,28 @@ done
 if [ -n "${ICON_SRC}" ]; then
   if [ ! -f "AppIcon.icns" ] || [ "${ICON_SRC}" -nt "AppIcon.icns" ]; then
     echo "🎨 检测到图标源文件 ${ICON_SRC} 更新，正在生成 AppIcon.icns..."
-    swift - "${ICON_SRC}" "AppIcon.icns" <<'SWIFT'
-import AppKit
-import CoreGraphics
-import Foundation
+    TMP_ICON_DIR="$(mktemp -d)"
+    ICONSET_DIR="${TMP_ICON_DIR}/AppIcon.iconset"
+    mkdir -p "${ICONSET_DIR}"
 
-let srcPath = CommandLine.arguments[1]
-let dstPath = CommandLine.arguments[2]
+    for entry in \
+      "16:icon_16x16.png" \
+      "32:icon_16x16@2x.png" \
+      "32:icon_32x32.png" \
+      "64:icon_32x32@2x.png" \
+      "128:icon_128x128.png" \
+      "256:icon_128x128@2x.png" \
+      "256:icon_256x256.png" \
+      "512:icon_256x256@2x.png" \
+      "512:icon_512x512.png" \
+      "1024:icon_512x512@2x.png"; do
+      px="${entry%%:*}"
+      name="${entry#*:}"
+      sips -z "${px}" "${px}" -s format png "${ICON_SRC}" --out "${ICONSET_DIR}/${name}" >/dev/null
+    done
 
-guard let nsImg = NSImage(contentsOfFile: srcPath),
-      let srcCG = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-    fputs("无法读取图标源文件: \(srcPath)\n", stderr)
-    exit(1)
-}
-
-func renderPNG(from image: CGImage, size: Int) -> Data {
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
-    let ctx = CGContext(
-        data: nil,
-        width: size,
-        height: size,
-        bitsPerComponent: 8,
-        bytesPerRow: 0,
-        space: colorSpace,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    )!
-    ctx.interpolationQuality = .high
-    ctx.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
-    let outCG = ctx.makeImage()!
-    let rep = NSBitmapImageRep(cgImage: outCG)
-    return rep.representation(using: .png, properties: [:])!
-}
-
-// Apple ICNS 支持 PNG 的标准 OSType 映射
-let entries: [(String, Int)] = [
-    ("icp4", 16),
-    ("icp5", 32),
-    ("ic11", 64),
-    ("icp6", 64),
-    ("ic07", 128),
-    ("ic12", 256),
-    ("ic08", 256),
-    ("ic13", 512),
-    ("ic09", 512),
-    ("ic14", 1024),
-    ("ic10", 1024)
-]
-
-var body = Data()
-for (ostype, px) in entries {
-    let png = renderPNG(from: srcCG, size: px)
-    var chunk = Data(ostype.utf8)
-    var len = UInt32(8 + png.count).bigEndian
-    chunk.append(Data(bytes: &len, count: 4))
-    chunk.append(png)
-    body.append(chunk)
-}
-
-var icns = Data("icns".utf8)
-var totalLen = UInt32(8 + body.count).bigEndian
-icns.append(Data(bytes: &totalLen, count: 4))
-icns.append(body)
-
-try icns.write(to: URL(fileURLWithPath: dstPath))
-SWIFT
+    /usr/bin/iconutil -c icns "${ICONSET_DIR}" -o "AppIcon.icns"
+    rm -rf "${TMP_ICON_DIR}"
   else
     echo "🎨 AppIcon.icns 已是最新，跳过图标生成"
   fi
@@ -168,6 +126,7 @@ if [ "${INSTALL_APP}" -eq 1 ]; then
 
   rm -rf "${INSTALL_PATH}"
   mv "${APP_BUNDLE}" "${INSTALL_PATH}"
+  touch "${INSTALL_PATH}"
   if [ -x "${LSREGISTER}" ]; then
     "${LSREGISTER}" -f "${INSTALL_PATH}" >/dev/null 2>&1 || true
   fi

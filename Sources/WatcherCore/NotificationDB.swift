@@ -138,6 +138,20 @@ private func queryMaxRecID(on db: OpaquePointer) -> Int64? {
     return sqlite3_column_int64(stmt, 0)
 }
 
+private func queryRecordSequence(on db: OpaquePointer) -> Int64? {
+    var stmt: OpaquePointer?
+    let sql = "SELECT seq FROM sqlite_sequence WHERE name = 'record';"
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        return nil
+    }
+    defer { sqlite3_finalize(stmt) }
+
+    if sqlite3_step(stmt) == SQLITE_ROW {
+        return sqlite3_column_int64(stmt, 0)
+    }
+    return nil
+}
+
 /// 查询通知中心数据库中当前最大的 rec_id
 public func queryMaxRecID(dbPath: String, busyTimeoutMs: Int32 = 1000) -> Int64? {
     guard let db = openReadOnlyDB(dbPath, busyTimeoutMs: busyTimeoutMs) else { return nil }
@@ -162,12 +176,13 @@ public func locateReadableNotificationDB(
     return nil
 }
 
-/// 增量拉取微信通知记录，同时感知数据库 rec_id 重置与严格校验 SQLITE_DONE
+/// 增量拉取微信通知记录，同时结合 sqlite_sequence 与 inode 变化精准判断 rec_id 重置
 public func pollNewWeChatRecords(
     dbPath: String,
     afterID: Int64,
     bundleID: String = wechatBundleID,
-    busyTimeoutMs: Int32 = 1000
+    busyTimeoutMs: Int32 = 1000,
+    forceResetCheck: Bool = false
 ) -> WeChatQueryResult? {
     guard let db = openReadOnlyDB(dbPath, busyTimeoutMs: busyTimeoutMs) else { return nil }
     defer { sqlite3_close(db) }
@@ -176,9 +191,10 @@ public func pollNewWeChatRecords(
         return nil
     }
 
-    let didReset = currentMaxID < afterID
-    if !didReset && currentMaxID == afterID {
-        return WeChatQueryResult(rows: [], maxRecID: currentMaxID, didReset: false)
+    let seq = queryRecordSequence(on: db)
+    let didReset = (forceResetCheck && currentMaxID < afterID) || (seq != nil && seq! < afterID)
+    if !didReset && currentMaxID <= afterID {
+        return WeChatQueryResult(rows: [], maxRecID: afterID, didReset: false)
     }
 
     let effectiveAfterID: Int64 = didReset ? 0 : afterID
@@ -231,7 +247,15 @@ public func parseNotificationPlist(_ data: Data) -> NotificationContent? {
           let req = dict["req"] as? [String: Any] else {
         return nil
     }
-    let deliveredDate = (dict["date"] as? Date) ?? (req["date"] as? Date)
+    let deliveredDate: Date?
+    if let date = (dict["date"] as? Date) ?? (req["date"] as? Date) {
+        deliveredDate = date
+    } else if let cfSeconds = (dict["date"] as? Double) ?? (req["date"] as? Double),
+              cfSeconds > 1_000_000 {
+        deliveredDate = Date(timeIntervalSinceReferenceDate: cfSeconds)
+    } else {
+        deliveredDate = nil
+    }
     return NotificationContent(
         title: (req["titl"] as? String) ?? "",
         subtitle: (req["subt"] as? String) ?? "",

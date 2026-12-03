@@ -10,14 +10,14 @@ struct SettingsStoreTests {
         return (defaults, suiteName)
     }
 
-    @Test("默认值正确且关键词默认为 [微信红包]")
+    @Test("默认值正确且关键词默认为标准红包词表")
     func testDefaultValues() {
         let (defaults, suite) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let store = SettingsStore(defaults: defaults)
         #expect(store.groups.isEmpty)
-        #expect(store.keywords == ["[微信红包]"])
+        #expect(store.keywords == ["[微信红包]", "收到红包", "[红包]"])
         #expect(store.soundPath == SettingsStore.defaultSoundPath)
         #expect(store.activateWeChat == true)
         #expect(store.showPopup == true)

@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let statusMenu = NSMenu()
     private let watcher = RedPacketWatcher()
     private var recentAlerts: [AlertRecord] = []
+    private var recentDiagnostics: [(time: String, event: WeChatDiagnosticEvent)] = []
     private var activeSound: NSSound?
     private var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
     private var hasLoggedNotificationAuthStatus = false
@@ -52,6 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         watcher.onRedPacket = { [weak self] content in
             self?.handleRedPacket(content)
+        }
+        watcher.onWeChatDiagnostic = { [weak self] event in
+            self?.recordDiagnostic(event)
         }
 
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -298,6 +302,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             clearItem.target = self
             recentMenu.addItem(clearItem)
         }
+
+        // 排查子菜单：显示最近从通知库读到的微信消息及命中/过滤原因
+        recentMenu.addItem(.separator())
+        let diagMenu = NSMenu()
+        if recentDiagnostics.isEmpty {
+            let emptyDiag = NSMenuItem(
+                title: "暂未读到新的微信通知（请确认微信群未开免打扰）",
+                action: nil,
+                keyEquivalent: ""
+            )
+            emptyDiag.isEnabled = false
+            diagMenu.addItem(emptyDiag)
+        } else {
+            let groupsText = settings.groups.isEmpty ? "全部" : settings.groups.joined(separator: "、")
+            let keywordsText = settings.keywords.joined(separator: "、")
+            for entry in recentDiagnostics {
+                let tag = decisionLabel(entry.event.decision)
+                let content = entry.event.content
+                let fullSummary = "[\(entry.time)][\(tag)] \(content.title): \(content.body)"
+                let item = NSMenuItem(
+                    title: String(fullSummary.prefix(60)),
+                    action: nil,
+                    keyEquivalent: ""
+                )
+                item.isEnabled = false
+                item.toolTip = "\(fullSummary)\n当前监听群：\(groupsText)\n当前关键词：\(keywordsText)"
+                diagMenu.addItem(item)
+            }
+        }
+        let diagRoot = NSMenuItem(title: "排查：最近读到的微信通知", action: nil, keyEquivalent: "")
+        diagRoot.submenu = diagMenu
+        recentMenu.addItem(diagRoot)
+
         let recentRoot = NSMenuItem(title: "最近捕获的红包", action: nil, keyEquivalent: "")
         recentRoot.submenu = recentMenu
         menu.addItem(recentRoot)
@@ -350,8 +387,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let current = SettingsStore.shared.keywords.joined(separator: ", ")
         if let result = promptInput(
             title: "编辑触发关键词",
-            message: "当微信通知正文包含以下任意关键词时触发提醒，多个用逗号分隔（留空将恢复默认 [微信红包]）：",
-            placeholder: "例如：[微信红包], 红包",
+            message: "当微信通知正文包含以下任意关键词时触发提醒，多个用逗号分隔（留空将恢复默认：[微信红包]、收到红包、[红包]）：",
+            placeholder: "例如：[微信红包], 收到红包, [红包]",
             defaultValue: current
         ) {
             let parsed = splitCommaList(result)
@@ -462,6 +499,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         let response = alert.runModal()
         return response == .alertFirstButtonReturn ? input.stringValue : nil
+    }
+
+    private func recordDiagnostic(_ event: WeChatDiagnosticEvent) {
+        let timeStr = Self.alertTimeFormatter.string(from: Date())
+        recentDiagnostics.insert((time: timeStr, event: event), at: 0)
+        if recentDiagnostics.count > 5 {
+            recentDiagnostics.removeLast()
+        }
+        populateMenu(statusMenu)
+    }
+
+    private func decisionLabel(_ decision: MatchDecision) -> String {
+        switch decision {
+        case .matched:
+            return "命中"
+        case .groupMismatch:
+            return "群名不符"
+        case .keywordMismatch:
+            return "关键词不符"
+        case .stale:
+            return "已过期"
+        }
     }
 
     private func handleRedPacket(_ content: NotificationContent, recordHistory: Bool = true) {

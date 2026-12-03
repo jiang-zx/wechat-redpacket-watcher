@@ -3,7 +3,7 @@ import Foundation
 /// 基于 UserDefaults 的持久化配置存储
 public final class SettingsStore {
     public static let shared = SettingsStore()
-    public static let defaultKeywords = ["[微信红包]"]
+    public static let defaultKeywords = ["[微信红包]", "收到红包", "[红包]"]
     public static let defaultSoundPath = "/System/Library/Sounds/Glass.aiff"
 
     private let defaults: UserDefaults

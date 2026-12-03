@@ -44,20 +44,66 @@ struct MatchEngineTests {
         #expect(!NotificationMatcher.matches(content, groups: ["公司红包群"], keywords: ["[微信红包]"]))
     }
 
-    @Test("默认关键词 [微信红包] 精确识别真实红包且过滤口头提及")
+    @Test("默认关键词列表识别常见红包格式并过滤口头提及")
     func testDefaultKeywordStrictness() {
-        let realPacket = NotificationContent(
+        let bracketPacket = NotificationContent(
             title: "家庭群",
             subtitle: "",
             body: "张三: [微信红包]恭喜发财，大吉大利"
+        )
+        let macWeChatPacket = NotificationContent(
+            title: "家庭群",
+            subtitle: "",
+            body: "李四: 收到红包，请在手机上查看"
+        )
+        let shortBracketPacket = NotificationContent(
+            title: "家庭群",
+            subtitle: "",
+            body: "[红包] 恭喜发财"
         )
         let casualChat = NotificationContent(
             title: "家庭群",
             subtitle: "",
             body: "今天发红包了吗？"
         )
-        #expect(NotificationMatcher.matches(realPacket, groups: [], keywords: SettingsStore.defaultKeywords))
+        #expect(NotificationMatcher.matches(bracketPacket, groups: [], keywords: SettingsStore.defaultKeywords))
+        #expect(NotificationMatcher.matches(macWeChatPacket, groups: [], keywords: SettingsStore.defaultKeywords))
+        #expect(NotificationMatcher.matches(shortBracketPacket, groups: [], keywords: SettingsStore.defaultKeywords))
         #expect(!NotificationMatcher.matches(casualChat, groups: [], keywords: SettingsStore.defaultKeywords))
+    }
+
+    @Test("evaluate 返回精确的匹配或过滤原因")
+    func testEvaluateDecision() {
+        let now = Date(timeIntervalSince1970: 1_700_000_100)
+        let stale = NotificationContent(
+            title: "自媒体",
+            subtitle: "",
+            body: "[微信红包]",
+            deliveredDate: now.addingTimeInterval(-600)
+        )
+        let wrongGroup = NotificationContent(
+            title: "家庭群",
+            subtitle: "",
+            body: "[微信红包]",
+            deliveredDate: now
+        )
+        let wrongKeyword = NotificationContent(
+            title: "自媒体",
+            subtitle: "",
+            body: "大家下午好",
+            deliveredDate: now
+        )
+        let matched = NotificationContent(
+            title: "自媒体",
+            subtitle: "",
+            body: "收到红包，请在手机上查看",
+            deliveredDate: now
+        )
+
+        #expect(NotificationMatcher.evaluate(stale, groups: ["自媒体"], keywords: SettingsStore.defaultKeywords, now: now, maxAge: 300) == .stale)
+        #expect(NotificationMatcher.evaluate(wrongGroup, groups: ["自媒体"], keywords: SettingsStore.defaultKeywords, now: now, maxAge: 300) == .groupMismatch)
+        #expect(NotificationMatcher.evaluate(wrongKeyword, groups: ["自媒体"], keywords: SettingsStore.defaultKeywords, now: now, maxAge: 300) == .keywordMismatch)
+        #expect(NotificationMatcher.evaluate(matched, groups: ["自媒体"], keywords: SettingsStore.defaultKeywords, now: now, maxAge: 300) == .matched)
     }
 
     @Test("关键词列表为空时自动回退至默认关键词")

@@ -161,6 +161,19 @@ struct NotificationDBTests {
         #expect(parsedNoDate?.title == "私聊")
         #expect(parsedNoDate?.deliveredDate == nil)
 
+        // Core Foundation Absolute Time (Double) 兼容 macOS usernoted 实际存储格式
+        let cfTimestamp = 780_000_000.0
+        let cfDatePlist = try PropertyListSerialization.data(
+            fromPropertyList: [
+                "date": cfTimestamp,
+                "req": ["titl": "群聊", "body": "收到红包"]
+            ],
+            format: .binary,
+            options: 0
+        )
+        let parsedCFDate = parseNotificationPlist(cfDatePlist)
+        #expect(parsedCFDate?.deliveredDate == Date(timeIntervalSinceReferenceDate: cfTimestamp))
+
         let missingReq = try PropertyListSerialization.data(fromPropertyList: ["foo": "bar"], format: .binary, options: 0)
         #expect(parseNotificationPlist(missingReq) == nil)
         #expect(parseNotificationPlist(Data("not-a-plist".utf8)) == nil)
@@ -220,6 +233,30 @@ struct NotificationDBTests {
         #expect(result?.maxRecID == 1)
         #expect(result?.rows.count == 1)
         #expect(result?.rows.first?.recID == 1)
+    }
+
+    @Test("回归：删除最新通知导致 MAX(rec_id) 下降时不误判为重置也不回拨游标")
+    func testPollDoesNotTreatDeletedTailRecordAsReset() throws {
+        let tempDir = try TestDBSupport.makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dbPath = tempDir.appendingPathComponent("db").path
+        let db = try TestDBSupport.openRWDatabase(at: dbPath, walMode: true)
+        defer { sqlite3_close(db) }
+        try TestDBSupport.createSchema(on: db)
+
+        let wechatAppID = try TestDBSupport.insertApp(on: db, identifier: wechatBundleID)
+        let payload = try TestDBSupport.makePlistData(title: "测试群", body: "普通消息")
+        try TestDBSupport.insertRecord(on: db, recID: 9, appID: wechatAppID, data: payload)
+        try TestDBSupport.insertRecord(on: db, recID: 10, appID: wechatAppID, data: payload)
+
+        // 模拟用户划掉最新通知，导致 MAX(rec_id) 从 10 降为 9，但 sqlite_sequence.seq 仍为 10
+        try TestDBSupport.exec(db, sql: "DELETE FROM record WHERE rec_id = 10;")
+
+        let result = pollNewWeChatRecords(dbPath: dbPath, afterID: 10)
+        #expect(result?.didReset == false)
+        #expect(result?.rows.isEmpty == true)
+        #expect(result?.maxRecID == 10)
     }
 
     @Test("数据库被独占锁定时 pollNewWeChatRecords 返回 nil 而非伪空结果")

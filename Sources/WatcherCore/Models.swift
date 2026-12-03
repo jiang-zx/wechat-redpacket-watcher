@@ -57,3 +57,16 @@ public struct WatcherSettingsSnapshot: Equatable, Sendable {
         self.keywords = keywords
     }
 }
+
+/// 读取到的微信通知诊断事件，用于排障展示命中或被过滤原因
+public struct WeChatDiagnosticEvent: Equatable, Sendable {
+    public let recID: Int64
+    public let content: NotificationContent
+    public let decision: MatchDecision
+
+    public init(recID: Int64, content: NotificationContent, decision: MatchDecision) {
+        self.recID = recID
+        self.content = content
+        self.decision = decision
+    }
+}

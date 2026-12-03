@@ -190,4 +190,60 @@ struct RedPacketWatcherTests {
         #expect(secondReceived)
         #expect(captured.last?.title == "重建后群")
     }
+
+    @Test("诊断回调准确记录群名不符与关键词不符的微信通知")
+    func testDiagnosticCallbackRecordsMismatchReasons() async throws {
+        let tempDir = try TestDBSupport.makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (settings, defaults, suite) = makeIsolatedSettings()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        settings.groups = ["自媒体"]
+
+        let dbPath = tempDir.appendingPathComponent("db").path
+        let db = try TestDBSupport.openRWDatabase(at: dbPath, walMode: true)
+        defer { sqlite3_close(db) }
+        try TestDBSupport.createSchema(on: db)
+        let wechatAppID = try TestDBSupport.insertApp(on: db, identifier: wechatBundleID)
+
+        var diagnostics: [WeChatDiagnosticEvent] = []
+        var captured: [NotificationContent] = []
+        let watcher = RedPacketWatcher(
+            settingsStore: settings,
+            dbLocator: { locateReadableNotificationDB(candidatePaths: [dbPath], busyTimeoutMs: 50) },
+            pollInterval: 0.05,
+            permissionPollInterval: 0.05,
+            maxNotificationAge: nil,
+            busyTimeoutMs: 50
+        )
+        defer { watcher.stop() }
+
+        watcher.onWeChatDiagnostic = { diagnostics.append($0) }
+        watcher.onRedPacket = { captured.append($0) }
+        watcher.startOrRetry()
+
+        let started = await waitUntil { watcher.state == .running }
+        #expect(started)
+
+        try TestDBSupport.insertRecord(
+            on: db,
+            appID: wechatAppID,
+            data: try TestDBSupport.makePlistData(title: "其它群", body: "[微信红包]")
+        )
+        try TestDBSupport.insertRecord(
+            on: db,
+            appID: wechatAppID,
+            data: try TestDBSupport.makePlistData(title: "自媒体交流群", body: "普通消息")
+        )
+        try TestDBSupport.insertRecord(
+            on: db,
+            appID: wechatAppID,
+            data: try TestDBSupport.makePlistData(title: "自媒体交流群", body: "张三: 收到红包，请在手机上查看")
+        )
+
+        let done = await waitUntil { diagnostics.count == 3 && captured.count == 1 }
+        #expect(done)
+        #expect(diagnostics.map(\.decision) == [.groupMismatch, .keywordMismatch, .matched])
+        #expect(captured.first?.body == "张三: 收到红包，请在手机上查看")
+    }
 }
