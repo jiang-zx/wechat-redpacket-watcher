@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 import SQLite3
 import UserNotifications
 
@@ -577,6 +578,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         popupItem.state = settings.showPopup ? .on : .off
         menu.addItem(popupItem)
 
+        let launchAtLoginItem = NSMenuItem(
+            title: "开机自启",
+            action: #selector(toggleLaunchAtLogin),
+            keyEquivalent: ""
+        )
+        launchAtLoginItem.target = self
+        launchAtLoginItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
+        menu.addItem(launchAtLoginItem)
+
         menu.addItem(.separator())
 
         // 4. 最近捕获记录
@@ -675,6 +685,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     @objc private func togglePopup() {
         SettingsStore.shared.showPopup.toggle()
+        refreshUI()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "无法修改开机自启"
+            alert.informativeText = "请确认已将 WeChatRedPacketWatcher.app 放入「应用程序」文件夹，或在系统设置「通用 → 登录项与扩展」中手动添加。\n\n详细原因：\(error.localizedDescription)"
+            alert.addButton(withTitle: "打开登录项设置")
+            alert.addButton(withTitle: "好")
+            if alert.runModal() == .alertFirstButtonReturn,
+               let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
+        }
         refreshUI()
     }
 

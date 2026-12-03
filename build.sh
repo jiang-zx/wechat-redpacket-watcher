@@ -90,6 +90,7 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 swiftc -O \
   -framework AppKit \
+  -framework ServiceManagement \
   -framework UserNotifications \
   -lsqlite3 \
   main.swift \
