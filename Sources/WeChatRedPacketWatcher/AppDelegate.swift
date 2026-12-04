@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OSLog
+import PermissionGuide
 import ServiceManagement
 import UserNotifications
 import WatcherCore
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var statusItem: NSStatusItem!
     private let statusMenu = NSMenu()
     private let watcher = RedPacketWatcher()
+    private var permissionManager: PermissionManager?
     private var recentAlerts: [AlertRecord] = []
     private var recentDiagnostics: [(time: String, event: WeChatDiagnosticEvent)] = []
     private var activeSound: NSSound?
@@ -454,13 +456,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         handleRedPacket(sample, recordHistory: false)
     }
 
+    /// 以「能否真正读到通知库」判断磁盘权限，避免第三方探针在 macOS 27 上误判
+    private func hasFullDiskAccess() -> Bool {
+        locateReadableNotificationDB() != nil
+    }
+
     @objc private func openFullDiskAccessSettings() {
         triggerFullDiskAccessRegistration()
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-            NSWorkspace.shared.open(url)
+        // 打开系统设置并显示可拖拽的本 App 图标，用户直接拖入权限列表即可
+        Task { @MainActor in
+            let manager = permissionManager ?? PermissionManager(permissions: [.fullDiskAccess])
+            permissionManager = manager
+            if hasFullDiskAccess() {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                    NSWorkspace.shared.open(url)
+                }
+                return
+            }
+            await manager.guide(
+                to: .fullDiskAccess,
+                isGranted: { [weak self] in self?.hasFullDiskAccess() ?? false }
+            )
         }
-        // 同时在访达中高亮本 .app，若列表未自动出现可直接拖进系统设置窗口
-        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
     @objc private func openNotificationSettings() {

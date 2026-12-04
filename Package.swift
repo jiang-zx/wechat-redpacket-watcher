@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "WeChatRedPacketWatcher",
     platforms: [
-        .macOS(.v13)
+        .macOS(.v14)
     ],
     products: [
         .library(
@@ -16,6 +16,9 @@ let package = Package(
             targets: ["WeChatRedPacketWatcher"]
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/fcjr/PermissionGuide.git", from: "0.1.1")
+    ],
     targets: [
         .target(
             name: "WatcherCore",
@@ -25,7 +28,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "WeChatRedPacketWatcher",
-            dependencies: ["WatcherCore"],
+            dependencies: [
+                "WatcherCore",
+                .product(name: "PermissionGuide", package: "PermissionGuide")
+            ],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("ServiceManagement"),

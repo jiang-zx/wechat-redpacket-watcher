@@ -1,0 +1,15 @@
+{
+  "originHash" : "e05f9898536b7906a598335eaf11e2da413b4edd3d96e73fec9e3674770f8a03",
+  "pins" : [
+    {
+      "identity" : "permissionguide",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/fcjr/PermissionGuide.git",
+      "state" : {
+        "revision" : "4ac58f365cb3be74238ab43abaf7db9e4dcd7439",
+        "version" : "0.1.1"
+      }
+    }
+  ],
+  "version" : 3
+}
