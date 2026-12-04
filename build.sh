@@ -117,9 +117,10 @@ codesign --verify --deep --strict "${APP_BUNDLE}"
 # 5. 安装到 /Applications 并保证单副本运行
 if [ "${INSTALL_APP}" -eq 1 ]; then
   echo "📦 正在安装到 ${INSTALL_PATH}..."
-  pkill -x "${APP_NAME}" 2>/dev/null || true
+  # 进程名会被内核截断到 15 字符，必须按可执行文件路径匹配
+  pkill -f "/Contents/MacOS/${APP_NAME}" 2>/dev/null || true
   wait_count=0
-  while pgrep -x "${APP_NAME}" >/dev/null 2>&1 && [ "${wait_count}" -lt 20 ]; do
+  while pgrep -f "/Contents/MacOS/${APP_NAME}" >/dev/null 2>&1 && [ "${wait_count}" -lt 20 ]; do
     sleep 0.1
     wait_count=$((wait_count + 1))
   done
