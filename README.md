@@ -58,7 +58,13 @@ swift test
   2. 名称填 `WeChatRedPacketWatcher Local`，身份类型选「自签名根证书」，证书类型选「**代码签名**」，点击创建并信任。
   3. 之后直接运行 `./build.sh --install`，重编后磁盘权限、通知权限与开机自启都会继续有效。
 - **「系统设置 → 通知」里找不到 `WeChatRedPacketWatcher`？**  
-  应用在系统设置中的显示名称为 **「微信红包监听」**（按中文排序通常在列表底部）。若此前因双副本或临时签名导致状态异常，建议先用 `./build.sh --install` 保持 `/Applications` 单副本，并在该设置页开启「允许通知」与「横幅」样式。
+  应用在系统设置中的显示名称为 **「微信红包监听」**（按中文排序通常在列表底部）。若此前因双副本或临时签名导致状态异常，建议先用 `./build.sh --install` 保持 `/Applications` 单副本，并在该设置页开启「允许通知」与「持续」样式。
+- **通知列表里图标一直是灰色通用图标？**  
+  这是 macOS 系统级图标缓存（`/Library/Caches/com.apple.iconservices.store`）残留了旧版破损图标，与应用本身无关。执行下面两行后重新打开「系统设置 → 通知」即可恢复，随后在应用通知页重新打开「允许通知」：
+  ```bash
+  sudo rm -rf /Library/Caches/com.apple.iconservices.store
+  sudo killall iconservicesd
+  ```
 - **为什么微信群不能开「消息免打扰」？**  
   微信群开启免打扰后，微信客户端不会向 macOS 通知中心投递该群消息，因此系统数据库不会产生记录。按上述步骤在 macOS 系统层关闭微信弹窗与声音，即可做到普通消息零打扰、仅红包提醒。
 
