@@ -131,6 +131,8 @@ if [ "${INSTALL_APP}" -eq 1 ]; then
     "${LSREGISTER}" -f "${INSTALL_PATH}" >/dev/null 2>&1 || true
   fi
 
+  # 强制刷新用户态图标缓存，避免系统设置通知列表沿用旧的 64x64 占位图标
+  killall iconservicesagent >/dev/null 2>&1 || true
   echo "🚀 正在通过 LaunchServices 启动应用..."
   open "${INSTALL_PATH}"
   echo "✅ 已安装并启动: ${INSTALL_PATH}"

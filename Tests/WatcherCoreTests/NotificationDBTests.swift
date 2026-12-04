@@ -214,6 +214,26 @@ struct NotificationDBTests {
         #expect(res2?.rows.isEmpty == true)
     }
 
+    @Test("回归：系统将 identifier 存为小写时仍能匹配微信记录")
+    func testPollMatchesLowercasedIdentifier() throws {
+        let tempDir = try TestDBSupport.makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dbPath = tempDir.appendingPathComponent("db").path
+        let db = try TestDBSupport.openRWDatabase(at: dbPath, walMode: true)
+        defer { sqlite3_close(db) }
+        try TestDBSupport.createSchema(on: db)
+
+        // macOS usernoted 实际存储为小写
+        let wechatAppID = try TestDBSupport.insertApp(on: db, identifier: "com.tencent.xinwechat")
+        let payload = try TestDBSupport.makePlistData(title: "抢红包群", body: "[微信红包] 恭喜发财")
+        try TestDBSupport.insertRecord(on: db, recID: 1, appID: wechatAppID, data: payload)
+
+        let result = pollNewWeChatRecords(dbPath: dbPath, afterID: 0)
+        #expect(result?.rows.count == 1)
+        #expect(result?.rows.first?.recID == 1)
+    }
+
     @Test("pollNewWeChatRecords 检测到 rec_id 重置后自动回拨并读取新记录")
     func testPollDetectsRecIDReset() throws {
         let tempDir = try TestDBSupport.makeTempDir()

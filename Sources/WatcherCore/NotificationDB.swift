@@ -199,11 +199,12 @@ public func pollNewWeChatRecords(
 
     let effectiveAfterID: Int64 = didReset ? 0 : afterID
 
+    // 系统 usernoted 会把 app identifier 存成小写，必须不区分大小写匹配
     let sql = """
     SELECT r.rec_id, r.data
     FROM record r
     JOIN app a ON r.app_id = a.app_id
-    WHERE r.rec_id > ? AND a.identifier = ?
+    WHERE r.rec_id > ? AND a.identifier = ? COLLATE NOCASE
     ORDER BY r.rec_id ASC;
     """
     var stmt: OpaquePointer?
